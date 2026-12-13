@@ -2,6 +2,7 @@
 // https://docs.swift.org/swift-book
 import SwiftUI
 import Combine
+import WebKit
 @_exported @preconcurrency import ReadiumShared
 @preconcurrency import ReadiumNavigator
 @preconcurrency import ReadiumStreamer
@@ -1268,6 +1269,14 @@ public struct EPUBNavigatorWrapper: UIViewControllerRepresentable {
         context.coordinator.parent = self
 
         // Set delegate BEFORE navigator is returned and can start loading
+        if onHighlightCreated != nil, publication.metadata.layout != .fixed {
+            let guardGesture = SelectionPageGuard(target: nil, action: nil)
+            guardGesture.cancelsTouchesInView = false
+            guardGesture.delaysTouchesEnded = false
+            guardGesture.navigator = navigator
+            navigator.view.addGestureRecognizer(guardGesture)
+            context.coordinator.selectionGuard = guardGesture
+        }
         navigator.delegate = context.coordinator
         viewModel.setNavigator(navigator)
 
@@ -1383,6 +1392,12 @@ public struct EPUBNavigatorWrapper: UIViewControllerRepresentable {
         }
 
         // MARK: - EPUBNavigatorDelegate
+
+        weak var selectionGuard: SelectionPageGuard?
+
+        public func navigator(_ navigator: EPUBNavigatorViewController, setupUserScripts controller: WKUserContentController) {
+            selectionGuard?.install(in: controller)
+        }
 
         public func navigator(_ navigator: Navigator, locationDidChange locator: Locator) {
             parent.currentLocator = locator
