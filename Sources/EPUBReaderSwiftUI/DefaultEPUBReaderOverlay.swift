@@ -44,7 +44,7 @@ public struct DefaultEPUBReaderOverlay: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(.primary)
-        .preferredColorScheme(context.theme.wrappedValue == .dark ? .dark : .light)
+        .preferredColorScheme(context.theme.wrappedValue.readerColorScheme)
         .onChange(of: context.currentLocator) { locator in
             if locator?.href == pendingLocation?.href { pendingLocation = nil }
         }
@@ -320,6 +320,7 @@ struct ReaderLoadStatus: View {
     let message: String
     let dismiss: () -> Void
     let retry: (() -> Void)?
+    @State private var showProgress = false
 
     var body: some View {
         Group {
@@ -340,7 +341,15 @@ struct ReaderLoadStatus: View {
                     }
                 }
             } else {
-                ProgressView(message).foregroundStyle(.secondary)
+                // Only delay the progress indicator. Close and errors are immediately available.
+                Color.clear
+                    .overlay {
+                        if showProgress { ProgressView(message).foregroundStyle(.secondary) }
+                    }
+                    .task {
+                        try? await Task.sleep(nanoseconds: 450_000_000)
+                        if !Task.isCancelled { showProgress = true }
+                    }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

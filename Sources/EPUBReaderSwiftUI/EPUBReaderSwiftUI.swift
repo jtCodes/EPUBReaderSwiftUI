@@ -473,6 +473,7 @@ public struct EPUBReaderView<Overlay: View, TOCView: View>: View {
 
     @State private var showControls = Overlay.self == DefaultEPUBReaderOverlay.self
     @State private var loadAttempt = 0
+    @State private var firstPageWaitExpired = false
     @State private var showTOC = false
     @State private var showBookmarkList = false
     private var currentLocator: Locator? { viewModel.currentLocator }
@@ -580,18 +581,46 @@ extension EPUBReaderView {
     }
 
     public var body: some View {
-        ZStack {
-            Color(UIColor.systemBackground)
-                .ignoresSafeArea()
+        let usesDefaultControls = Overlay.self == DefaultEPUBReaderOverlay.self
+        let paper = SwiftUI.Color(uiColor: usesDefaultControls ? preferences.theme.pageBackground : .systemBackground)
+        let waitingForPage = usesDefaultControls && currentLocator == nil && !firstPageWaitExpired
+        let showLoading = viewModel.isLoading || viewModel.publication == nil || viewModel.httpServer == nil || waitingForPage
+        return ZStack {
+            paper.ignoresSafeArea()
 
             if let error = viewModel.error {
-                ReaderLoadStatus(message: error, dismiss: dismissReader, retry: { loadAttempt += 1 })
-            } else if !viewModel.isLoading, let publication = viewModel.publication, let server = viewModel.httpServer {
-                readerContent(publication: publication, server: server)
+                ReaderLoadStatus(message: error, dismiss: dismissReader, retry: {
+                    firstPageWaitExpired = false
+                    loadAttempt += 1
+                })
             } else {
-                ReaderLoadStatus(message: viewModel.loadingMessage, dismiss: dismissReader, retry: nil)
+                // Mount Readium immediately. Opening the publication precedes rendering its first page.
+                if !viewModel.isLoading, let publication = viewModel.publication, let server = viewModel.httpServer {
+                    readerContent(publication: publication, server: server)
+                        .accessibilityHidden(waitingForPage)
+                        .allowsHitTesting(!waitingForPage)
+                        .task(id: waitingForPage) {
+                            // Some publications never report a location. Never block reading on one.
+                            guard waitingForPage else { return }
+                            try? await Task.sleep(nanoseconds: 800_000_000)
+                            if !Task.isCancelled { firstPageWaitExpired = true }
+                        }
+                }
+
+                // Keep the loading layer above the page throughout its removal.
+                ZStack {
+                    if showLoading {
+                        ReaderLoadStatus(message: viewModel.loadingMessage, dismiss: dismissReader, retry: nil)
+                            .background(paper.ignoresSafeArea())
+                            .transition(.asymmetric(insertion: .identity, removal: .opacity))
+                    }
+                }
+                .zIndex(1)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: showLoading)
             }
         }
+        // Set the default controls' appearance before the overlay mounts, including during zoom.
+        .preferredColorScheme(usesDefaultControls ? preferences.theme.readerColorScheme : nil)
         .modifier(ReaderDismissHandler(dismiss: dismissReader))
         .task(id: loadAttempt) {
             await viewModel.loadEPUB(source: source, initialLocator: initialLocator)
@@ -1417,6 +1446,9 @@ public enum EPUBTextAlignment: String, Codable, CaseIterable, Sendable {
 
 public enum EPUBReaderTheme: String, CaseIterable, Codable, Sendable {
     case light, sepia, dark
+
+    var pageBackground: UIColor { readiumValue.backgroundColor.uiColor }
+    var readerColorScheme: ColorScheme { self == .dark ? .dark : .light }
 
     fileprivate var readiumValue: ReadiumNavigator.Theme {
         switch self {

@@ -56,9 +56,15 @@ extension EPUBSource: Identifiable {
     }
 }
 
-private struct ShelfOrigin<ID: Hashable>: Hashable {
+struct ShelfOrigin<ID: Hashable>: Hashable {
     let book: ID
     let bookmark: String?
+    var sourceID: AnyHashable? = nil
+
+    func resolved(in bookmarks: [EPUBBookmark]) -> Self {
+        guard let bookmark, !bookmarks.contains(where: { $0.id == bookmark }) else { return self }
+        return Self(book: book, bookmark: nil)
+    }
 }
 
 /// A book in the caller's layout. Use button() for the cover or a bookmark row.
@@ -68,17 +74,34 @@ public struct EPUBBookshelfEntry<Book: Identifiable>: Identifiable {
     @Binding public var state: EPUBReadingState
     public let isPresented: Bool
     fileprivate let namespace: Namespace.ID
-    fileprivate let present: (EPUBBookmark?) -> Void
+    fileprivate let present: (EPUBBookmark?, AnyHashable?) -> Void
 
-    public func open(at bookmark: EPUBBookmark? = nil) { present(bookmark) }
+    /// Open from an existing control marked with the matching transition source.
+    public func open(at bookmark: EPUBBookmark? = nil, sourceID: AnyHashable? = nil) {
+        present(bookmark, sourceID)
+    }
 
     @MainActor public func button<Label: View>(
-        at bookmark: EPUBBookmark? = nil, @ViewBuilder label: () -> Label
+        at bookmark: EPUBBookmark? = nil, sourceID: AnyHashable? = nil,
+        cornerRadius: CGFloat? = nil, @ViewBuilder label: () -> Label
     ) -> some View {
-        Button { open(at: bookmark) } label: {
-            label().epubReaderTransitionSource(id: ShelfOrigin(book: id, bookmark: bookmark?.id), in: namespace)
+        Button { open(at: bookmark, sourceID: sourceID) } label: {
+            label().epubReaderTransitionSource(self, at: bookmark, sourceID: sourceID, cornerRadius: cornerRadius)
         }
         .buttonStyle(.plain)
+    }
+}
+
+public extension View {
+    /// Mark an existing button or thumbnail without adding another tap gesture.
+    func epubReaderTransitionSource<Book>(
+        _ entry: EPUBBookshelfEntry<Book>, at bookmark: EPUBBookmark? = nil,
+        sourceID: AnyHashable? = nil, cornerRadius: CGFloat? = nil
+    ) -> some View {
+        epubReaderTransitionSource(
+            id: ShelfOrigin(book: entry.id, bookmark: bookmark?.id, sourceID: sourceID),
+            in: entry.namespace, cornerRadius: cornerRadius
+        )
     }
 }
 
@@ -168,13 +191,20 @@ public struct EPUBBookshelf<Book: Identifiable, Content: View>: View {
         )
         let entries = books.map { book in
             EPUBBookshelfEntry(book: book, state: state(for: book.id),
-                               isPresented: selected.wrappedValue == book.id, namespace: namespace) { bookmark in
-                origin = ShelfOrigin(book: book.id, bookmark: bookmark?.id)
+                               isPresented: selected.wrappedValue == book.id, namespace: namespace) { bookmark, sourceID in
+                origin = ShelfOrigin(book: book.id, bookmark: bookmark?.id, sourceID: sourceID)
                 selected.wrappedValue = book.id
             }
         }
         layout(entries)
-            .fullScreenCover(item: item, onDismiss: { origin = nil }) { book in
+            .epubReaderCover(item: item, sourceID: { book in
+                guard let origin, origin.book == book.id else {
+                    return ShelfOrigin(book: book.id, bookmark: nil)
+                }
+                return origin.resolved(in: state(for: book.id).wrappedValue.bookmarks)
+            }, in: namespace, zoomEnabled: zoomEnabled, onDismiss: {
+                if selected.wrappedValue == nil { origin = nil }
+            }) { book in
                 let reading = state(for: book.id)
                 let bookmark = reading.wrappedValue.bookmarks.first {
                     origin?.book == book.id && $0.id == origin?.bookmark
@@ -202,8 +232,6 @@ public struct EPUBBookshelf<Book: Identifiable, Content: View>: View {
                     }
                 }
                 .id(book.id)
-                .modifier(ReaderZoom(sourceID: ShelfOrigin(book: book.id, bookmark: bookmark?.id),
-                                     namespace: namespace, enabled: zoomEnabled))
             }
     }
 }

@@ -65,7 +65,64 @@ struct BookCover: View {
 }
 ```
 
-The cover resumes the last position. To open a saved bookmark, use `entry.button(at: bookmark) { Text(bookmark.displayTitle) }` for each item in `entry.state.bookmarks`. The transition returns to that row, or to the cover if the bookmark was deleted. Use one cover button per book and one row per bookmark.
+The cover resumes the last position. To open a saved bookmark, use `entry.button(at: bookmark) { Text(bookmark.displayTitle) }` for each item in `entry.state.bookmarks`. The transition returns to that row, or to the default cover if the bookmark was deleted.
+
+#### Open from a thumbnail or a Read button
+
+Give each additional control for the same book a distinct, stable `sourceID`. Inside the shelf, you can keep your own button and mark it as the transition source. Use the same ID when calling `open`.
+
+```swift
+EPUBBookshelf(source: .fileURL(url)) { entry in
+    VStack {
+        entry.button(cornerRadius: 8) {
+            Image("Cover").resizable().scaledToFit().frame(width: 140)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+        }
+        Button { entry.open(sourceID: "read") } label: {
+            Text("Read")
+                .frame(width: 144, height: 46)
+                .foregroundStyle(.white)
+                .background(Color.accentColor, in: Capsule())
+                .epubReaderTransitionSource(entry, sourceID: "read", cornerRadius: 23)
+        }
+        .buttonStyle(.plain)
+    }
+}
+```
+
+Apply the source modifier to the visible label before adding outer padding or expanding the tap area. Match its corner radius, using half the height for a capsule. If the shelf can handle the tap, use `entry.button(sourceID: "read") { Text("Read") }` instead. Both controls share the book's reading state.
+
+#### Keep your own presentation binding
+
+Mark the tapped view and attach `epubReaderCover` to a common ancestor. The content can be your own SwiftUI view, including a download or error screen. Clear the binding on close to animate back.
+
+```swift
+struct Episodes: View {
+    struct Episode: Identifiable {
+        let id: String
+        let title: String
+        let source: EPUBSource
+    }
+
+    let episodes: [Episode]
+    @Namespace private var transition
+    @State private var selected: Episode?
+
+    var body: some View {
+        List(episodes) { episode in
+            Button(episode.title) { selected = episode }
+                .epubReaderTransitionSource(id: episode.id, in: transition)
+        }
+        .epubReaderCover(item: $selected, sourceID: \.id, in: transition) { episode in
+            EPUBReaderView(source: episode.source) { _, _ in selected = nil }
+        }
+    }
+}
+```
+
+If your presentation has its own UUID, use `sourceID: { $0.episode.id }` to match the original button. You can set the binding after a download completes. For a single Boolean binding, use `.epubReaderCover(isPresented: $showReader, sourceID: "read", in: transition) { … }` and set `showReader = false` on close.
+
+On iOS 18 and later the reader starts inside the marked view’s visible bounds and corner radius. Its outline expands to fill the screen and shrinks back to the control’s current position on close. The original icon or thumbnail stays in place throughout. If the source disappears or scrolls offscreen during reading, the reader fades out. Older systems, Reduce Motion, and missing sources at presentation use the standard full-screen cover.
 
 #### Build a shelf with your own models
 
