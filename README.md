@@ -5,7 +5,7 @@ A SwiftUI‑first component for rendering EPUB books.
 <p align="center">
   <img src="Docs/Images/reader.png" width="30%" alt="Reader with floating controls and a progress slider" />
   <img src="Docs/Images/appearance.png" width="30%" alt="Dark theme with page color, font size and alignment controls" />
-  <img src="Docs/Images/contents.png" width="30%" alt="Chapters and bookmarks with the current chapter marked" />
+  <img src="Docs/Images/contents-nested.png" width="30%" alt="Dark mode table of contents with chapters grouped by part and Book III highlighted" />
 </p>
 
 ## 📦 Overview
