@@ -26,13 +26,14 @@ public extension View {
     }
 }
 
-private struct ReaderZoom<ID: Hashable>: ViewModifier {
+struct ReaderZoom<ID: Hashable>: ViewModifier {
     let sourceID: ID
     let namespace: Namespace.ID
+    var enabled = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Self.Content) -> some View {
-        if #available(iOS 18.0, *), !reduceMotion {
+        if #available(iOS 18.0, *), enabled, !reduceMotion {
             content
                 .navigationTransition(.zoom(sourceID: sourceID, in: namespace))
                 // Keep dismissal on the reader's onClose path so progress is saved.

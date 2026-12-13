@@ -27,5 +27,6 @@ let package = Package(
                 .product(name: "ReadiumAdapterGCDWebServer", package: "swift-toolkit")
             ]
         ),
+        .testTarget(name: "EPUBReaderSwiftUITests", dependencies: ["EPUBReaderSwiftUI"]),
     ]
 )

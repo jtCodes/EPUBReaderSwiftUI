@@ -262,114 +262,119 @@ public struct DefaultHighlightEditSheet: View {
         _noteText = State(initialValue: highlight.note ?? "")
     }
 
+    @State private var confirmDelete = false
+
     public var body: some View {
-        VStack(spacing: 20) {
-            // Header
+        VStack(spacing: 0) {
             HStack {
-                Text("Edit Highlight")
-                    .font(.headline)
+                Button(role: .destructive) { confirmDelete = true } label: {
+                    Image(systemName: "trash").frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Delete highlight")
+                .confirmationDialog("Delete this highlight and its note?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                    Button("Delete highlight", role: .destructive, action: onDelete)
+                }
+
+                Spacer()
+                Text("Highlight").font(.headline)
                 Spacer()
                 Button("Done") {
-                    // Save note on dismiss — treat empty string as nil
                     let trimmed = noteText.trimmingCharacters(in: .whitespacesAndNewlines)
                     onUpdateNote(trimmed.isEmpty ? nil : trimmed)
                     onDismiss()
                 }
+                .font(.body.weight(.semibold))
+                .frame(minHeight: 44)
             }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
 
-            // Highlighted text preview
-            if let text = highlight.highlightText {
-                Text("\u{201C}\(text)\u{201D}")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    if let text = highlight.highlightText {
+                        Text(text)
+                            .font(.system(.body, design: .serif))
+                            .lineLimit(3)
+                            .padding(.leading, 12)
+                            .overlay(alignment: .leading) {
+                                Capsule().fill(Color(highlight.color.uiColor)).frame(width: 4)
+                            }
+                    }
 
-            // Color picker row
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Color")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                HStack(spacing: 12) {
-                    ForEach(EPUBHighlightColor.allCases, id: \.self) { color in
-                        Button {
-                            onChangeColor(color)
-                        } label: {
-                            Circle()
-                                .fill(Color(color.uiColor))
-                                .frame(width: 32, height: 32)
-                                .overlay(
-                                    Circle()
-                                        .strokeBorder(Color.primary, lineWidth: highlight.color == color ? 2.5 : 0)
-                                )
+                    HStack(spacing: 4) {
+                        ForEach(EPUBHighlightColor.allCases, id: \.self) { color in
+                            let selected = highlight.color == color
+                            Button { onChangeColor(color) } label: {
+                                Circle().fill(Color(color.uiColor))
+                                    .frame(width: 32, height: 32)
+                                    .overlay {
+                                        if selected {
+                                            Image(systemName: "checkmark").font(.footnote.bold())
+                                                .foregroundColor(color == .purple || color == .blue ? .white : .black)
+                                        }
+                                    }
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(color.rawValue.capitalized)
+                            .accessibilityAddTraits(selected ? .isSelected : [])
                         }
                     }
-                }
-            }
 
-            // Note field
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Note")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                TextEditor(text: $noteText)
-                    .frame(minHeight: 60, maxHeight: 120)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8)
-                            .stroke(Color(UIColor.separator), lineWidth: 0.5)
-                    )
-                    .overlay(alignment: .topLeading) {
-                        if noteText.isEmpty {
-                            Text("Add a note\u{2026}")
-                                .foregroundStyle(.tertiary)
-                                .padding(.horizontal, 4)
-                                .padding(.vertical, 8)
-                                .allowsHitTesting(false)
-                        }
+                    Picker("Style", selection: Binding(
+                        get: { highlight.style },
+                        set: { if $0 != highlight.style { onToggleStyle() } }
+                    )) {
+                        Text("Highlight").tag(EPUBHighlightStyle.highlight)
+                        Text("Underline").tag(EPUBHighlightStyle.underline)
                     }
-            }
+                    .pickerStyle(.segmented)
 
-            HStack(spacing: 16) {
-                // Toggle style
-                Button {
-                    onToggleStyle()
-                } label: {
-                    Label(
-                        highlight.style == .highlight ? "Switch to Underline" : "Switch to Highlight",
-                        systemImage: highlight.style == .highlight ? "underline" : "highlighter"
-                    )
-                    .font(.subheadline)
+                    TextEditor(text: $noteText)
+                        .frame(minHeight: 96)
+                        .padding(6)
+                        .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 14))
+                        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color(uiColor: .separator), lineWidth: 0.5))
+                        .overlay(alignment: .topLeading) {
+                            if noteText.isEmpty {
+                                Text("Add a note…").foregroundStyle(.secondary)
+                                    .padding(.horizontal, 11).padding(.vertical, 14)
+                                    .allowsHitTesting(false)
+                            }
+                        }
+                        .accessibilityLabel("Note")
                 }
-                .buttonStyle(.bordered)
-
-                Spacer()
-
-                // Delete
-                Button(role: .destructive) {
-                    onDelete()
-                } label: {
-                    Label("Delete", systemImage: "trash")
-                        .font(.subheadline)
-                }
-                .buttonStyle(.bordered)
+                .padding(.horizontal, 20)
+                .padding(.bottom, 20)
             }
         }
-        .padding()
+        .interactiveDismissDisabled(noteText != (highlight.note ?? ""))
     }
 }
 
 // MARK: - TOC Context
 /// All the state and actions available to a custom table of contents view.
 public struct EPUBReaderTOCContext {
-    /// The flat list of TOC entries. Each entry may have `.children`.
+    public let title: String?
+    public let seekIndex: EPUBSeekIndex
+    public let theme: EPUBReaderTheme
+    /// Top-level entries in publication order. Each entry may have nested `.children`.
     public let tableOfContents: [EPUBReaderSwiftUILink]
+    /// All entries, including nested chapters and section headings, in reading order.
+    public let chapterRows: [EPUBChapterRow]
+    /// The matching index in chapterRows, or nil when the location is unknown.
+    public let currentChapterIndex: Int?
     /// The reader's current locator (href, title, progression, etc.).
     public let currentLocator: EPUBReaderSwiftUILocator?
     /// Call this with a TOC link to navigate to it.
     public let navigateToLink: (EPUBReaderSwiftUILink) -> Void
+    public let bookmarks: [EPUBBookmark]
+    public let navigateToBookmark: (EPUBBookmark) -> Void
+    public let deleteBookmark: (String) -> Void
+    public let highlights: [EPUBHighlight]
+    public let supportsHighlights: Bool
+    public let navigateToHighlight: (EPUBHighlight) -> Void
     /// Dismiss the TOC sheet.
     public let dismiss: () -> Void
 }
@@ -391,7 +396,15 @@ public struct EPUBReaderOverlayContext {
 
     // Reading state
     public let currentLocator: EPUBReaderSwiftUILocator?
-    public var chapterTitle: String? { currentLocator?.title }
+    public let chapterTitle: String?
+    public let tableOfContents: [EPUBReaderSwiftUILink]
+    /// All entries, including nested chapters and section headings, in reading order.
+    public let chapterRows: [EPUBChapterRow]
+    /// The matching index in chapterRows, or nil when the location is unknown.
+    public let currentChapterIndex: Int?
+    /// Navigate directly from an inline chapter list without presenting the contents sheet.
+    public let navigateToLink: (EPUBReaderSwiftUILink) -> Void
+    public let seekIndex: EPUBSeekIndex
     public var totalProgression: Double? { currentLocator?.locations.totalProgression }
 
     // Controls visibility (toggled by tapping the page)
@@ -399,14 +412,17 @@ public struct EPUBReaderOverlayContext {
 
     // Font size — bind to a Slider or stepper in your overlay
     public var fontSize: Binding<Double>
+    public var theme: Binding<EPUBReaderTheme>
+    /// Paragraph alignment is available for reflowable books.
+    public var textAlignment: Binding<EPUBTextAlignment>
+    public let supportsTextAlignment: Bool
 
     // Bookmarks
     /// Whether the current page/chapter has a bookmark.
     public let isCurrentPageBookmarked: Bool
     /// All bookmarks (read-only snapshot for listing in custom overlays).
     public let bookmarks: [EPUBBookmark]
-    /// Toggles a bookmark for the current reading position — adds if none
-    /// exists for this chapter, removes the matching one otherwise.
+    /// Adds or removes the bookmark at the current page.
     public let toggleBookmark: () -> Void
     /// Opens the built-in bookmarks list sheet.
     public let showBookmarkList: () -> Void
@@ -423,181 +439,10 @@ public struct EPUBReaderOverlayContext {
     public let goToProgression: (Double) -> Void
 }
 
-// MARK: - Default Overlay
-/// The built-in overlay used when no custom overlay is provided.
-public struct DefaultEPUBReaderOverlay: View {
-    public let context: EPUBReaderOverlayContext
-    @State private var showFontSizeControls = false
-
-    public init(context: EPUBReaderOverlayContext) {
-        self.context = context
-    }
-
-    public var body: some View {
-        VStack {
-            if context.showControls {
-                topBar
-                    .transition(.move(edge: .top).combined(with: .opacity))
-            }
-
-            Spacer()
-
-            if context.showControls {
-                bottomBar
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        }
-        .onChange(of: context.showControls) { isVisible in
-            // Collapse the font controls whenever the overlay closes.
-            if !isVisible {
-                showFontSizeControls = false
-            }
-        }
-    }
-
-    // MARK: - Top bar
-    private var topBar: some View {
-        VStack(spacing: 0) {
-            // Row 1: Close, title, actions
-            HStack(spacing: 0) {
-                // Close button — left edge
-                Button(action: context.close) {
-                    Image(systemName: "xmark")
-                        .font(.body.weight(.medium))
-                        .frame(width: 36, height: 36)
-                        .contentShape(Rectangle())
-                }
-
-                // Title + chapter
-                VStack(spacing: 1) {
-                    Text(context.title ?? "")
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
-                    if let chapter = context.chapterTitle {
-                        Text(chapter)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                }
-                .frame(maxWidth: .infinity)
-
-                // Right-side action buttons
-                HStack(spacing: 14) {
-                    Button(action: context.showTableOfContents) {
-                        Image(systemName: "list.bullet")
-                            .font(.body)
-                    }
-
-                    Button(action: context.toggleBookmark) {
-                        Image(systemName: context.isCurrentPageBookmarked ? "bookmark.fill" : "bookmark")
-                            .font(.body)
-                            .foregroundStyle(context.isCurrentPageBookmarked ? Color.accentColor : .primary)
-                    }
-
-                    Button(action: context.showBookmarkList) {
-                        Image(systemName: "books.vertical")
-                            .font(.body)
-                    }
-                    .overlay(alignment: .topTrailing) {
-                        if !context.bookmarks.isEmpty {
-                            Text("\(context.bookmarks.count)")
-                                .font(.system(size: 8, weight: .bold))
-                                .foregroundColor(.white)
-                                .padding(2.5)
-                                .background(Color.accentColor)
-                                .clipShape(Circle())
-                                .offset(x: 8, y: -8)
-                        }
-                    }
-                }
-            }
-            .padding(.horizontal)
-            .padding(.vertical, 10)
-
-            Divider().opacity(0.5)
-
-            // Row 2: Two-step font size control (tap to expand)
-            HStack(spacing: 12) {
-                if showFontSizeControls {
-                    Button {
-                        context.fontSize.wrappedValue = max(0.75, context.fontSize.wrappedValue - 0.25)
-                    } label: {
-                        Text("A")
-                            .font(.footnote)
-                            .frame(width: 32, height: 28)
-                            .background(Color.primary.opacity(0.08))
-                            .cornerRadius(6)
-                    }
-
-                    Slider(value: context.fontSize, in: 0.75...2.0, step: 0.25)
-                        .tint(.primary.opacity(0.4))
-
-                    Button {
-                        context.fontSize.wrappedValue = min(2.0, context.fontSize.wrappedValue + 0.25)
-                    } label: {
-                        Text("A")
-                            .font(.title3)
-                            .frame(width: 32, height: 28)
-                            .background(Color.primary.opacity(0.08))
-                            .cornerRadius(6)
-                    }
-
-                    Button {
-                        showFontSizeControls = false
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.caption.weight(.semibold))
-                            .frame(width: 24, height: 24)
-                            .background(Color.primary.opacity(0.08))
-                            .clipShape(Circle())
-                    }
-                } else {
-                    Button {
-                        showFontSizeControls = true
-                    } label: {
-                        Label("Font", systemImage: "textformat.size")
-                            .font(.caption.weight(.semibold))
-                    }
-                }
-
-                Text("\(Int(context.fontSize.wrappedValue * 100))%")
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .frame(width: 36)
-            }
-            .buttonStyle(.plain)
-            .padding(.horizontal)
-            .padding(.vertical, 8)
-        }
-        .background(.ultraThinMaterial)
-    }
-
-    // MARK: - Bottom bar
-    private var bottomBar: some View {
-        VStack(spacing: 6) {
-            if let progression = context.totalProgression {
-                HStack(spacing: 8) {
-                    ProgressView(value: progression)
-                        .tint(.primary.opacity(0.5))
-                    Text("\(Int(progression * 100))%")
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .frame(width: 32)
-                }
-            }
-        }
-        .padding(.horizontal)
-        .padding(.vertical, 10)
-        .background(.ultraThinMaterial)
-    }
-}
-
 // MARK: - EPUBReaderView
 public struct EPUBReaderView<Overlay: View, TOCView: View>: View {
     let source: EPUBSource
     let initialLocator: Locator?
-    let initialPreferences: EPUBReaderSwiftUIPreferences
     let onClose: (EPUBReaderSwiftUILocator?, EPUBReaderSwiftUIPreferences) -> Void
     let overlay: (EPUBReaderOverlayContext) -> Overlay
     let tocView: (EPUBReaderTOCContext) -> TOCView
@@ -608,14 +453,36 @@ public struct EPUBReaderView<Overlay: View, TOCView: View>: View {
     let onHighlightTapped: ((EPUBHighlightTapEvent) -> Void)?
 
     // Bookmark support
-    @Binding var bookmarks: [EPUBBookmark]
+    private let bookmarkStore: Binding<[EPUBBookmark]>?
+    @State private var localBookmarks: [EPUBBookmark] = []
+    private var bookmarks: [EPUBBookmark] {
+        get { (bookmarkStore ?? $localBookmarks).wrappedValue }
+        nonmutating set { (bookmarkStore ?? $localBookmarks).wrappedValue = newValue }
+    }
 
     @MainActor @StateObject private var viewModel = EPUBReaderViewModel()
-    @State private var fontSize: Double
-    @State private var showControls = false
+    @State private var preferences: EPUBReaderSwiftUIPreferences
+    private var readingState: Binding<EPUBReadingState>?
+
+    // Keep a managed shelf in sync even when the host dismisses via its selection binding.
+    func trackingReadingState(_ state: Binding<EPUBReadingState>) -> Self {
+        var reader = self
+        reader.readingState = state
+        return reader
+    }
+
+    @State private var showControls = Overlay.self == DefaultEPUBReaderOverlay.self
+    @State private var loadAttempt = 0
     @State private var showTOC = false
     @State private var showBookmarkList = false
-    @State private var currentLocator: Locator?
+    private var currentLocator: Locator? { viewModel.currentLocator }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private func toggleControls() {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+            showControls.toggle()
+        }
+    }
 
     // Internal state for the built-in highlight popover
     @State private var editingHighlight: EPUBHighlight?
@@ -630,31 +497,30 @@ public struct EPUBReaderView<Overlay: View, TOCView: View>: View {
         highlights: Binding<[EPUBHighlight]> = .constant([]),
         onHighlightCreated: ((EPUBHighlight) -> Void)? = nil,
         onHighlightTapped: ((EPUBHighlightTapEvent) -> Void)? = nil,
-        bookmarks: Binding<[EPUBBookmark]> = .constant([]),
+        bookmarks: Binding<[EPUBBookmark]>? = nil,
         onClose: @escaping (EPUBReaderSwiftUILocator?, EPUBReaderSwiftUIPreferences) -> Void,
         @ViewBuilder overlay: @escaping (EPUBReaderOverlayContext) -> Overlay,
         @ViewBuilder tocView: @escaping (EPUBReaderTOCContext) -> TOCView
     ) {
         self.source = source
         self.initialLocator = initialLocator
-        self.initialPreferences = initialPreferences
         self._highlights = highlights
         self.onHighlightCreated = onHighlightCreated
         self.onHighlightTapped = onHighlightTapped
-        self._bookmarks = bookmarks
+        self.bookmarkStore = bookmarks
         self.onClose = onClose
         self.overlay = overlay
         self.tocView = tocView
-        _fontSize = State(initialValue: initialPreferences.fontSize)
+        _preferences = State(initialValue: initialPreferences)
     }
 
     /// Convenience: remote URL with custom overlay and TOC.
-    public init(remoteURL: String, useCache: Bool = true, initialLocator: EPUBReaderSwiftUILocator? = nil, initialPreferences: EPUBReaderSwiftUIPreferences = EPUBReaderSwiftUIPreferences(), highlights: Binding<[EPUBHighlight]> = .constant([]), onHighlightCreated: ((EPUBHighlight) -> Void)? = nil, onHighlightTapped: ((EPUBHighlightTapEvent) -> Void)? = nil, bookmarks: Binding<[EPUBBookmark]> = .constant([]), onClose: @escaping (EPUBReaderSwiftUILocator?, EPUBReaderSwiftUIPreferences) -> Void, @ViewBuilder overlay: @escaping (EPUBReaderOverlayContext) -> Overlay, @ViewBuilder tocView: @escaping (EPUBReaderTOCContext) -> TOCView) {
+    public init(remoteURL: String, useCache: Bool = true, initialLocator: EPUBReaderSwiftUILocator? = nil, initialPreferences: EPUBReaderSwiftUIPreferences = EPUBReaderSwiftUIPreferences(), highlights: Binding<[EPUBHighlight]> = .constant([]), onHighlightCreated: ((EPUBHighlight) -> Void)? = nil, onHighlightTapped: ((EPUBHighlightTapEvent) -> Void)? = nil, bookmarks: Binding<[EPUBBookmark]>? = nil, onClose: @escaping (EPUBReaderSwiftUILocator?, EPUBReaderSwiftUIPreferences) -> Void, @ViewBuilder overlay: @escaping (EPUBReaderOverlayContext) -> Overlay, @ViewBuilder tocView: @escaping (EPUBReaderTOCContext) -> TOCView) {
         self.init(source: .remoteURL(remoteURL, useCache: useCache), initialLocator: initialLocator, initialPreferences: initialPreferences, highlights: highlights, onHighlightCreated: onHighlightCreated, onHighlightTapped: onHighlightTapped, bookmarks: bookmarks, onClose: onClose, overlay: overlay, tocView: tocView)
     }
 
     /// Convenience: local file URL with custom overlay and TOC.
-    public init(url: URL, initialLocator: EPUBReaderSwiftUILocator? = nil, initialPreferences: EPUBReaderSwiftUIPreferences = EPUBReaderSwiftUIPreferences(), highlights: Binding<[EPUBHighlight]> = .constant([]), onHighlightCreated: ((EPUBHighlight) -> Void)? = nil, onHighlightTapped: ((EPUBHighlightTapEvent) -> Void)? = nil, bookmarks: Binding<[EPUBBookmark]> = .constant([]), onClose: @escaping (EPUBReaderSwiftUILocator?, EPUBReaderSwiftUIPreferences) -> Void, @ViewBuilder overlay: @escaping (EPUBReaderOverlayContext) -> Overlay, @ViewBuilder tocView: @escaping (EPUBReaderTOCContext) -> TOCView) {
+    public init(url: URL, initialLocator: EPUBReaderSwiftUILocator? = nil, initialPreferences: EPUBReaderSwiftUIPreferences = EPUBReaderSwiftUIPreferences(), highlights: Binding<[EPUBHighlight]> = .constant([]), onHighlightCreated: ((EPUBHighlight) -> Void)? = nil, onHighlightTapped: ((EPUBHighlightTapEvent) -> Void)? = nil, bookmarks: Binding<[EPUBBookmark]>? = nil, onClose: @escaping (EPUBReaderSwiftUILocator?, EPUBReaderSwiftUIPreferences) -> Void, @ViewBuilder overlay: @escaping (EPUBReaderOverlayContext) -> Overlay, @ViewBuilder tocView: @escaping (EPUBReaderTOCContext) -> TOCView) {
         self.init(source: .fileURL(url), initialLocator: initialLocator, initialPreferences: initialPreferences, highlights: highlights, onHighlightCreated: onHighlightCreated, onHighlightTapped: onHighlightTapped, bookmarks: bookmarks, onClose: onClose, overlay: overlay, tocView: tocView)
     }
 }
@@ -662,15 +528,15 @@ public struct EPUBReaderView<Overlay: View, TOCView: View>: View {
 // MARK: - Default overlay + default TOC inits (fully backward-compatible)
 extension EPUBReaderView where Overlay == DefaultEPUBReaderOverlay, TOCView == DefaultEPUBReaderTOCView {
 
-    public init(source: EPUBSource, initialLocator: EPUBReaderSwiftUILocator? = nil, initialPreferences: EPUBReaderSwiftUIPreferences = EPUBReaderSwiftUIPreferences(), highlights: Binding<[EPUBHighlight]> = .constant([]), onHighlightCreated: ((EPUBHighlight) -> Void)? = nil, onHighlightTapped: ((EPUBHighlightTapEvent) -> Void)? = nil, bookmarks: Binding<[EPUBBookmark]> = .constant([]), onClose: @escaping (EPUBReaderSwiftUILocator?, EPUBReaderSwiftUIPreferences) -> Void) {
+    public init(source: EPUBSource, initialLocator: EPUBReaderSwiftUILocator? = nil, initialPreferences: EPUBReaderSwiftUIPreferences = EPUBReaderSwiftUIPreferences(), highlights: Binding<[EPUBHighlight]> = .constant([]), onHighlightCreated: ((EPUBHighlight) -> Void)? = nil, onHighlightTapped: ((EPUBHighlightTapEvent) -> Void)? = nil, bookmarks: Binding<[EPUBBookmark]>? = nil, onClose: @escaping (EPUBReaderSwiftUILocator?, EPUBReaderSwiftUIPreferences) -> Void) {
         self.init(source: source, initialLocator: initialLocator, initialPreferences: initialPreferences, highlights: highlights, onHighlightCreated: onHighlightCreated, onHighlightTapped: onHighlightTapped, bookmarks: bookmarks, onClose: onClose, overlay: { DefaultEPUBReaderOverlay(context: $0) }, tocView: { DefaultEPUBReaderTOCView(context: $0) })
     }
 
-    public init(remoteURL: String, useCache: Bool = true, initialLocator: EPUBReaderSwiftUILocator? = nil, initialPreferences: EPUBReaderSwiftUIPreferences = EPUBReaderSwiftUIPreferences(), highlights: Binding<[EPUBHighlight]> = .constant([]), onHighlightCreated: ((EPUBHighlight) -> Void)? = nil, onHighlightTapped: ((EPUBHighlightTapEvent) -> Void)? = nil, bookmarks: Binding<[EPUBBookmark]> = .constant([]), onClose: @escaping (EPUBReaderSwiftUILocator?, EPUBReaderSwiftUIPreferences) -> Void) {
+    public init(remoteURL: String, useCache: Bool = true, initialLocator: EPUBReaderSwiftUILocator? = nil, initialPreferences: EPUBReaderSwiftUIPreferences = EPUBReaderSwiftUIPreferences(), highlights: Binding<[EPUBHighlight]> = .constant([]), onHighlightCreated: ((EPUBHighlight) -> Void)? = nil, onHighlightTapped: ((EPUBHighlightTapEvent) -> Void)? = nil, bookmarks: Binding<[EPUBBookmark]>? = nil, onClose: @escaping (EPUBReaderSwiftUILocator?, EPUBReaderSwiftUIPreferences) -> Void) {
         self.init(source: .remoteURL(remoteURL, useCache: useCache), initialLocator: initialLocator, initialPreferences: initialPreferences, highlights: highlights, onHighlightCreated: onHighlightCreated, onHighlightTapped: onHighlightTapped, bookmarks: bookmarks, onClose: onClose)
     }
 
-    public init(url: URL, initialLocator: EPUBReaderSwiftUILocator? = nil, initialPreferences: EPUBReaderSwiftUIPreferences = EPUBReaderSwiftUIPreferences(), highlights: Binding<[EPUBHighlight]> = .constant([]), onHighlightCreated: ((EPUBHighlight) -> Void)? = nil, onHighlightTapped: ((EPUBHighlightTapEvent) -> Void)? = nil, bookmarks: Binding<[EPUBBookmark]> = .constant([]), onClose: @escaping (EPUBReaderSwiftUILocator?, EPUBReaderSwiftUIPreferences) -> Void) {
+    public init(url: URL, initialLocator: EPUBReaderSwiftUILocator? = nil, initialPreferences: EPUBReaderSwiftUIPreferences = EPUBReaderSwiftUIPreferences(), highlights: Binding<[EPUBHighlight]> = .constant([]), onHighlightCreated: ((EPUBHighlight) -> Void)? = nil, onHighlightTapped: ((EPUBHighlightTapEvent) -> Void)? = nil, bookmarks: Binding<[EPUBBookmark]>? = nil, onClose: @escaping (EPUBReaderSwiftUILocator?, EPUBReaderSwiftUIPreferences) -> Void) {
         self.init(source: .fileURL(url), initialLocator: initialLocator, initialPreferences: initialPreferences, highlights: highlights, onHighlightCreated: onHighlightCreated, onHighlightTapped: onHighlightTapped, bookmarks: bookmarks, onClose: onClose)
     }
 }
@@ -678,15 +544,15 @@ extension EPUBReaderView where Overlay == DefaultEPUBReaderOverlay, TOCView == D
 // MARK: - Default overlay + custom TOC
 extension EPUBReaderView where Overlay == DefaultEPUBReaderOverlay {
 
-    public init(source: EPUBSource, initialLocator: EPUBReaderSwiftUILocator? = nil, initialPreferences: EPUBReaderSwiftUIPreferences = EPUBReaderSwiftUIPreferences(), highlights: Binding<[EPUBHighlight]> = .constant([]), onHighlightCreated: ((EPUBHighlight) -> Void)? = nil, onHighlightTapped: ((EPUBHighlightTapEvent) -> Void)? = nil, bookmarks: Binding<[EPUBBookmark]> = .constant([]), onClose: @escaping (EPUBReaderSwiftUILocator?, EPUBReaderSwiftUIPreferences) -> Void, @ViewBuilder tocView: @escaping (EPUBReaderTOCContext) -> TOCView) {
+    public init(source: EPUBSource, initialLocator: EPUBReaderSwiftUILocator? = nil, initialPreferences: EPUBReaderSwiftUIPreferences = EPUBReaderSwiftUIPreferences(), highlights: Binding<[EPUBHighlight]> = .constant([]), onHighlightCreated: ((EPUBHighlight) -> Void)? = nil, onHighlightTapped: ((EPUBHighlightTapEvent) -> Void)? = nil, bookmarks: Binding<[EPUBBookmark]>? = nil, onClose: @escaping (EPUBReaderSwiftUILocator?, EPUBReaderSwiftUIPreferences) -> Void, @ViewBuilder tocView: @escaping (EPUBReaderTOCContext) -> TOCView) {
         self.init(source: source, initialLocator: initialLocator, initialPreferences: initialPreferences, highlights: highlights, onHighlightCreated: onHighlightCreated, onHighlightTapped: onHighlightTapped, bookmarks: bookmarks, onClose: onClose, overlay: { DefaultEPUBReaderOverlay(context: $0) }, tocView: tocView)
     }
 
-    public init(remoteURL: String, useCache: Bool = true, initialLocator: EPUBReaderSwiftUILocator? = nil, initialPreferences: EPUBReaderSwiftUIPreferences = EPUBReaderSwiftUIPreferences(), highlights: Binding<[EPUBHighlight]> = .constant([]), onHighlightCreated: ((EPUBHighlight) -> Void)? = nil, onHighlightTapped: ((EPUBHighlightTapEvent) -> Void)? = nil, bookmarks: Binding<[EPUBBookmark]> = .constant([]), onClose: @escaping (EPUBReaderSwiftUILocator?, EPUBReaderSwiftUIPreferences) -> Void, @ViewBuilder tocView: @escaping (EPUBReaderTOCContext) -> TOCView) {
+    public init(remoteURL: String, useCache: Bool = true, initialLocator: EPUBReaderSwiftUILocator? = nil, initialPreferences: EPUBReaderSwiftUIPreferences = EPUBReaderSwiftUIPreferences(), highlights: Binding<[EPUBHighlight]> = .constant([]), onHighlightCreated: ((EPUBHighlight) -> Void)? = nil, onHighlightTapped: ((EPUBHighlightTapEvent) -> Void)? = nil, bookmarks: Binding<[EPUBBookmark]>? = nil, onClose: @escaping (EPUBReaderSwiftUILocator?, EPUBReaderSwiftUIPreferences) -> Void, @ViewBuilder tocView: @escaping (EPUBReaderTOCContext) -> TOCView) {
         self.init(source: .remoteURL(remoteURL, useCache: useCache), initialLocator: initialLocator, initialPreferences: initialPreferences, highlights: highlights, onHighlightCreated: onHighlightCreated, onHighlightTapped: onHighlightTapped, bookmarks: bookmarks, onClose: onClose, tocView: tocView)
     }
 
-    public init(url: URL, initialLocator: EPUBReaderSwiftUILocator? = nil, initialPreferences: EPUBReaderSwiftUIPreferences = EPUBReaderSwiftUIPreferences(), highlights: Binding<[EPUBHighlight]> = .constant([]), onHighlightCreated: ((EPUBHighlight) -> Void)? = nil, onHighlightTapped: ((EPUBHighlightTapEvent) -> Void)? = nil, bookmarks: Binding<[EPUBBookmark]> = .constant([]), onClose: @escaping (EPUBReaderSwiftUILocator?, EPUBReaderSwiftUIPreferences) -> Void, @ViewBuilder tocView: @escaping (EPUBReaderTOCContext) -> TOCView) {
+    public init(url: URL, initialLocator: EPUBReaderSwiftUILocator? = nil, initialPreferences: EPUBReaderSwiftUIPreferences = EPUBReaderSwiftUIPreferences(), highlights: Binding<[EPUBHighlight]> = .constant([]), onHighlightCreated: ((EPUBHighlight) -> Void)? = nil, onHighlightTapped: ((EPUBHighlightTapEvent) -> Void)? = nil, bookmarks: Binding<[EPUBBookmark]>? = nil, onClose: @escaping (EPUBReaderSwiftUILocator?, EPUBReaderSwiftUIPreferences) -> Void, @ViewBuilder tocView: @escaping (EPUBReaderTOCContext) -> TOCView) {
         self.init(source: .fileURL(url), initialLocator: initialLocator, initialPreferences: initialPreferences, highlights: highlights, onHighlightCreated: onHighlightCreated, onHighlightTapped: onHighlightTapped, bookmarks: bookmarks, onClose: onClose, tocView: tocView)
     }
 }
@@ -694,81 +560,69 @@ extension EPUBReaderView where Overlay == DefaultEPUBReaderOverlay {
 // MARK: - Custom overlay + default TOC
 extension EPUBReaderView where TOCView == DefaultEPUBReaderTOCView {
 
-    public init(source: EPUBSource, initialLocator: EPUBReaderSwiftUILocator? = nil, initialPreferences: EPUBReaderSwiftUIPreferences = EPUBReaderSwiftUIPreferences(), highlights: Binding<[EPUBHighlight]> = .constant([]), onHighlightCreated: ((EPUBHighlight) -> Void)? = nil, onHighlightTapped: ((EPUBHighlightTapEvent) -> Void)? = nil, bookmarks: Binding<[EPUBBookmark]> = .constant([]), onClose: @escaping (EPUBReaderSwiftUILocator?, EPUBReaderSwiftUIPreferences) -> Void, @ViewBuilder overlay: @escaping (EPUBReaderOverlayContext) -> Overlay) {
+    public init(source: EPUBSource, initialLocator: EPUBReaderSwiftUILocator? = nil, initialPreferences: EPUBReaderSwiftUIPreferences = EPUBReaderSwiftUIPreferences(), highlights: Binding<[EPUBHighlight]> = .constant([]), onHighlightCreated: ((EPUBHighlight) -> Void)? = nil, onHighlightTapped: ((EPUBHighlightTapEvent) -> Void)? = nil, bookmarks: Binding<[EPUBBookmark]>? = nil, onClose: @escaping (EPUBReaderSwiftUILocator?, EPUBReaderSwiftUIPreferences) -> Void, @ViewBuilder overlay: @escaping (EPUBReaderOverlayContext) -> Overlay) {
         self.init(source: source, initialLocator: initialLocator, initialPreferences: initialPreferences, highlights: highlights, onHighlightCreated: onHighlightCreated, onHighlightTapped: onHighlightTapped, bookmarks: bookmarks, onClose: onClose, overlay: overlay, tocView: { DefaultEPUBReaderTOCView(context: $0) })
     }
 
-    public init(remoteURL: String, useCache: Bool = true, initialLocator: EPUBReaderSwiftUILocator? = nil, initialPreferences: EPUBReaderSwiftUIPreferences = EPUBReaderSwiftUIPreferences(), highlights: Binding<[EPUBHighlight]> = .constant([]), onHighlightCreated: ((EPUBHighlight) -> Void)? = nil, onHighlightTapped: ((EPUBHighlightTapEvent) -> Void)? = nil, bookmarks: Binding<[EPUBBookmark]> = .constant([]), onClose: @escaping (EPUBReaderSwiftUILocator?, EPUBReaderSwiftUIPreferences) -> Void, @ViewBuilder overlay: @escaping (EPUBReaderOverlayContext) -> Overlay) {
+    public init(remoteURL: String, useCache: Bool = true, initialLocator: EPUBReaderSwiftUILocator? = nil, initialPreferences: EPUBReaderSwiftUIPreferences = EPUBReaderSwiftUIPreferences(), highlights: Binding<[EPUBHighlight]> = .constant([]), onHighlightCreated: ((EPUBHighlight) -> Void)? = nil, onHighlightTapped: ((EPUBHighlightTapEvent) -> Void)? = nil, bookmarks: Binding<[EPUBBookmark]>? = nil, onClose: @escaping (EPUBReaderSwiftUILocator?, EPUBReaderSwiftUIPreferences) -> Void, @ViewBuilder overlay: @escaping (EPUBReaderOverlayContext) -> Overlay) {
         self.init(source: .remoteURL(remoteURL, useCache: useCache), initialLocator: initialLocator, initialPreferences: initialPreferences, highlights: highlights, onHighlightCreated: onHighlightCreated, onHighlightTapped: onHighlightTapped, bookmarks: bookmarks, onClose: onClose, overlay: overlay)
     }
 
-    public init(url: URL, initialLocator: EPUBReaderSwiftUILocator? = nil, initialPreferences: EPUBReaderSwiftUIPreferences = EPUBReaderSwiftUIPreferences(), highlights: Binding<[EPUBHighlight]> = .constant([]), onHighlightCreated: ((EPUBHighlight) -> Void)? = nil, onHighlightTapped: ((EPUBHighlightTapEvent) -> Void)? = nil, bookmarks: Binding<[EPUBBookmark]> = .constant([]), onClose: @escaping (EPUBReaderSwiftUILocator?, EPUBReaderSwiftUIPreferences) -> Void, @ViewBuilder overlay: @escaping (EPUBReaderOverlayContext) -> Overlay) {
+    public init(url: URL, initialLocator: EPUBReaderSwiftUILocator? = nil, initialPreferences: EPUBReaderSwiftUIPreferences = EPUBReaderSwiftUIPreferences(), highlights: Binding<[EPUBHighlight]> = .constant([]), onHighlightCreated: ((EPUBHighlight) -> Void)? = nil, onHighlightTapped: ((EPUBHighlightTapEvent) -> Void)? = nil, bookmarks: Binding<[EPUBBookmark]>? = nil, onClose: @escaping (EPUBReaderSwiftUILocator?, EPUBReaderSwiftUIPreferences) -> Void, @ViewBuilder overlay: @escaping (EPUBReaderOverlayContext) -> Overlay) {
         self.init(source: .fileURL(url), initialLocator: initialLocator, initialPreferences: initialPreferences, highlights: highlights, onHighlightCreated: onHighlightCreated, onHighlightTapped: onHighlightTapped, bookmarks: bookmarks, onClose: onClose, overlay: overlay)
     }
 }
 
 // MARK: - EPUBReaderView body & helpers
 extension EPUBReaderView {
+    private func dismissReader() {
+        onClose(currentLocator ?? initialLocator, preferences)
+    }
 
     public var body: some View {
         ZStack {
             Color(UIColor.systemBackground)
                 .ignoresSafeArea()
 
-            if viewModel.isLoading {
-                VStack(spacing: 16) {
-                    ProgressView(viewModel.loadingMessage)
-                    
-                    Button(action: {
-                        onClose(nil, EPUBReaderSwiftUIPreferences(fontSize: fontSize))
-                    }) {
-                        Text("Cancel")
-                            .font(.headline)
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 24)
-                            .padding(.vertical, 12)
-                            .background(Color.red)
-                            .cornerRadius(8)
-                    }
-                }
-            } else if let error = viewModel.error {
-                VStack(spacing: 16) {
-                    Image(systemName: "exclamationmark.triangle")
-                        .font(.largeTitle)
-                        .foregroundColor(.red)
-                    Text("Error loading EPUB")
-                        .font(.headline)
-                    Text(error)
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                        .multilineTextAlignment(.center)
-                        .padding()
-
-                    Button(action: {
-                        onClose(nil, EPUBReaderSwiftUIPreferences(fontSize: fontSize))
-                    }) {
-                        Text("Close")
-                            .font(.headline)
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 24)
-                            .padding(.vertical, 12)
-                            .background(Color.blue)
-                            .cornerRadius(8)
-                    }
-                }
-            } else if let publication = viewModel.publication {
-                readerContent(publication: publication)
+            if let error = viewModel.error {
+                ReaderLoadStatus(message: error, dismiss: dismissReader, retry: { loadAttempt += 1 })
+            } else if !viewModel.isLoading, let publication = viewModel.publication, let server = viewModel.httpServer {
+                readerContent(publication: publication, server: server)
+            } else {
+                ReaderLoadStatus(message: viewModel.loadingMessage, dismiss: dismissReader, retry: nil)
             }
         }
-        .task {
+        .modifier(ReaderDismissHandler(dismiss: dismissReader))
+        .task(id: loadAttempt) {
             await viewModel.loadEPUB(source: source, initialLocator: initialLocator)
         }
+        .onChange(of: currentLocator) { locator in
+            if let locator { readingState?.wrappedValue.locator = locator }
+        }
+        .onChange(of: preferences) { readingState?.wrappedValue.preferences = $0 }
         .sheet(isPresented: $showTOC) {
             tocView(EPUBReaderTOCContext(
+                title: viewModel.title,
+                seekIndex: viewModel.seekIndex,
+                theme: preferences.theme,
                 tableOfContents: viewModel.tableOfContents,
+                chapterRows: viewModel.chapterRows,
+                currentChapterIndex: viewModel.currentChapterIndex,
                 currentLocator: currentLocator,
                 navigateToLink: { link in
                     Task { await viewModel.navigateToLink(link) }
+                    showTOC = false
+                },
+                bookmarks: bookmarks,
+                navigateToBookmark: { bookmark in
+                    Task { await viewModel.navigateToLocator(bookmark.locator) }
+                    showTOC = false
+                },
+                deleteBookmark: { id in bookmarks.removeAll { $0.id == id } },
+                highlights: highlights,
+                supportsHighlights: onHighlightCreated != nil || !highlights.isEmpty,
+                navigateToHighlight: { highlight in
+                    Task { await viewModel.navigateToLocator(highlight.locator) }
                     showTOC = false
                 },
                 dismiss: { showTOC = false }
@@ -821,7 +675,8 @@ extension EPUBReaderView {
                                 showHighlightPopover = false
                             }
                         )
-                        .frame(width: 320)
+                        .frame(idealWidth: 360, maxWidth: 440, idealHeight: 420)
+                        .readerEditorPresentation()
                     }
                 }
         )
@@ -854,48 +709,42 @@ extension EPUBReaderView {
         }
     }
 
-    private func readerContent(publication: Publication) -> some View {
+    private func readerContent(publication: Publication, server: HTTPServer) -> some View {
         ZStack {
             EPUBNavigatorWrapper(
                 publication: publication,
-                httpServer: viewModel.httpServer,
+                httpServer: server,
                 initialLocator: initialLocator,
-                fontSize: $fontSize,
-                currentLocator: $currentLocator,
-                highlights: $highlights,
+                preferences: preferences,
+                highlights: highlights,
                 onHighlightCreated: resolvedOnHighlightCreated,
                 onHighlightTapped: resolvedOnHighlightTapped,
                 viewModel: viewModel,
-                onTap: {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        showControls.toggle()
-                    }
-                }
+                onTap: toggleControls
             )
             .ignoresSafeArea()
-
-            let isBookmarked: Bool = {
-                guard let loc = currentLocator else { return false }
-                return bookmarks.contains(where: { Self.bookmarkMatchesLocator($0, loc) })
-            }()
 
             let context = EPUBReaderOverlayContext(
                 title: publication.metadata.title,
                 author: publication.metadata.authors.first?.name,
                 currentLocator: currentLocator,
+                chapterTitle: viewModel.chapterTitle,
+                tableOfContents: viewModel.tableOfContents,
+                chapterRows: viewModel.chapterRows,
+                currentChapterIndex: viewModel.currentChapterIndex,
+                navigateToLink: { link in Task { await viewModel.navigateToLink(link) } },
+                seekIndex: viewModel.seekIndex,
                 showControls: showControls,
-                fontSize: $fontSize,
-                isCurrentPageBookmarked: isBookmarked,
+                fontSize: $preferences.fontSize,
+                theme: $preferences.theme,
+                textAlignment: $preferences.textAlignment,
+                supportsTextAlignment: publication.metadata.layout != .fixed,
+                isCurrentPageBookmarked: viewModel.currentBookmark(in: bookmarks) != nil,
                 bookmarks: bookmarks,
                 toggleBookmark: {
-                    guard let loc = currentLocator else { return }
-                    if let idx = bookmarks.firstIndex(where: { Self.bookmarkMatchesLocator($0, loc) }) {
-                        bookmarks.remove(at: idx)
-                    } else {
-                        let chapterTitle = Self.chapterTitle(for: loc, in: viewModel.tableOfContents)
-                        let preview = Self.textPreview(from: loc)
-                        // Create the bookmark immediately, then fetch page text async
-                        let bookmark = EPUBBookmark(locator: loc, title: chapterTitle, textPreview: preview)
+                    if let existing = viewModel.currentBookmark(in: bookmarks) {
+                        bookmarks.removeAll { $0.id == existing.id }
+                    } else if let bookmark = viewModel.makeBookmark() {
                         bookmarks.append(bookmark)
                         // Grab visible text from the web view to enrich the preview
                         Task {
@@ -914,16 +763,9 @@ extension EPUBReaderView {
                 deleteBookmark: { id in
                     bookmarks.removeAll { $0.id == id }
                 },
-                close: {
-                    let preferences = EPUBReaderSwiftUIPreferences(fontSize: fontSize)
-                    onClose(currentLocator, preferences)
-                },
+                close: dismissReader,
                 showTableOfContents: { showTOC = true },
-                toggleControls: {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        showControls.toggle()
-                    }
-                },
+                toggleControls: toggleControls,
                 goToProgression: { progression in
                     Task {
                         await viewModel.goToProgression(progression)
@@ -933,6 +775,24 @@ extension EPUBReaderView {
 
             overlay(context)
         }
+    }
+}
+
+extension EPUBReaderViewModel {
+    /// Returns the bookmark at the current position, using the same matching as the default UI.
+    public func currentBookmark(in bookmarks: [EPUBBookmark]) -> EPUBBookmark? {
+        guard let currentLocator else { return nil }
+        return bookmarks.first { Self.bookmarkMatchesLocator($0, currentLocator) }
+    }
+
+    /// Creates a bookmark without changing the host's saved bookmarks.
+    public func makeBookmark() -> EPUBBookmark? {
+        guard let currentLocator else { return nil }
+        return EPUBBookmark(
+            locator: currentLocator,
+            title: chapterTitle,
+            textPreview: Self.textPreview(from: currentLocator)
+        )
     }
 
     /// Checks whether a bookmark matches a given locator (same page).
@@ -954,41 +814,6 @@ extension EPUBReaderView {
         }
 
         return false
-    }
-
-    /// Finds the best matching chapter title for a locator by walking
-    /// the table of contents.  Returns the locator's own title as a
-    /// fallback, or `nil` if nothing is available.
-    private static func chapterTitle(for locator: Locator, in toc: [ReadiumShared.Link]) -> String? {
-        let locHref = "\(locator.href)"
-
-        func hrefMatches(_ linkHrefRaw: String) -> Bool {
-            let linkHref = linkHrefRaw.components(separatedBy: "#").first ?? linkHrefRaw
-            let locBase = locHref.components(separatedBy: "#").first ?? locHref
-            if linkHref == locBase { return true }
-            if locBase.hasSuffix("/\(linkHref)") || locBase.hasSuffix(linkHref) { return true }
-            if linkHref.hasSuffix("/\(locBase)") || linkHref.hasSuffix(locBase) { return true }
-            return false
-        }
-
-        // Walk TOC (including children) and find the last link whose
-        // href matches — "last" because TOC is ordered and deeper
-        // entries are more specific.
-        func search(_ links: [ReadiumShared.Link]) -> String? {
-            var best: String?
-            for link in links {
-                if hrefMatches("\(link.href)") {
-                    if let t = link.title, !t.isEmpty { best = t }
-                }
-                if let childResult = search(link.children) {
-                    best = childResult
-                }
-            }
-            return best
-        }
-        if let title = search(toc) { return title }
-        if let title = locator.title, !title.isEmpty { return title }
-        return nil
     }
 
     /// Builds a short text preview from the locator's text fields.
@@ -1025,10 +850,47 @@ public class EPUBReaderViewModel: ObservableObject {
     @Published public var isLoading = false
     @Published public var loadingMessage = "Loading EPUB..."
     @Published public var error: String?
-    @Published public var tableOfContents: [ReadiumShared.Link] = []
+    @Published public var tableOfContents: [ReadiumShared.Link] = [] {
+        didSet {
+            chapterRows = EPUBChapterRow.flatten(tableOfContents)
+            updateCurrentChapter()
+        }
+    }
+    /// Flattened once per table of contents, with a unique row ID and nesting depth.
+    public private(set) var chapterRows: [EPUBChapterRow] = []
+    /// The current row's index in chapterRows, or nil when no entry matches.
+    public private(set) var currentChapterIndex: Int?
+    public private(set) var seekIndex = EPUBSeekIndex() {
+        didSet { updateCurrentChapter() }
+    }
+    private var activeJump: Task<Void, Never>?
+    private var jumpID = 0
 
-    private(set) var httpServer: HTTPServer!
-    private var navigator: EPUBNavigatorViewController?
+    @Published public fileprivate(set) var currentLocator: Locator? {
+        didSet { updateCurrentChapter() }
+    }
+
+    private func updateCurrentChapter() {
+        currentChapterIndex = EPUBChapterRow.currentIndex(in: chapterRows, locator: currentLocator, seekIndex: seekIndex)
+    }
+
+    /// Selected text and its frame in the book surface. Use selection.locator to create an EPUBHighlight.
+    @Published public fileprivate(set) var selection: EPUBReaderSelection?
+    public var title: String? { publication?.metadata.title }
+    public var author: String? { publication?.metadata.authors.first?.name }
+    public var chapterTitle: String? {
+        if let index = currentChapterIndex, let title = chapterRows[index].link.title, !title.isEmpty { return title }
+        return currentLocator?.title ?? totalProgression.flatMap { seekIndex.preview(at: $0)?.chapterTitle }
+    }
+    public var totalProgression: Double? { currentLocator?.locations.totalProgression }
+    public var supportsTextAlignment: Bool {
+        publication != nil && publication?.metadata.layout != .fixed
+    }
+
+    private(set) var initialLocator: Locator?
+    private(set) var httpServer: HTTPServer?
+    private weak var navigator: EPUBNavigatorViewController?
+    private var loadID = UUID()
     private let httpClient: HTTPClient
     private let assetRetriever: AssetRetriever
     private let publicationOpener: PublicationOpener
@@ -1049,18 +911,39 @@ public class EPUBReaderViewModel: ObservableObject {
         self.navigator = navigator
     }
 
-    func navigateToLink(_ link: ReadiumShared.Link) async {
-        guard let locator = await publication?.locate(link) else { return }
-        await navigator?.go(to: locator)
+    public func clearSelection() {
+        selection = nil
+        navigator?.clearSelection()
     }
 
-    func navigateToLocator(_ locator: Locator) async {
-        await navigator?.go(to: locator)
+    public func goForward() async { await navigator?.goForward() }
+    public func goBackward() async { await navigator?.goBackward() }
+
+    public func navigateToLink(_ link: ReadiumShared.Link) async {
+        guard let navigator, let locator = await publication?.locate(link) else { return }
+        guard self.navigator === navigator else { return }
+        await navigateToLocator(locator)
+    }
+
+    public func navigateToLocator(_ locator: Locator) async {
+        guard let navigator else { return }
+        // Readium rejects overlapping jumps. Finish the in-flight jump, then take only the latest request.
+        jumpID &+= 1
+        let id = jumpID
+        let previous = activeJump
+        let jump = Task { @MainActor [weak self] in
+            await previous?.value
+            guard let self, self.jumpID == id, self.navigator === navigator else { return }
+            await navigator.go(to: locator)
+        }
+        activeJump = jump
+        await jump.value
+        if id == jumpID { activeJump = nil }
     }
 
     /// Grabs a short snippet of visible text from the current page via JavaScript.
-    func getVisiblePageText(maxLength: Int = 200) async -> String? {
-        guard let navigator = navigator else { return nil }
+    public func getVisiblePageText(maxLength: Int = 200) async -> String? {
+        guard let navigator, maxLength > 0, maxLength <= Int.max - 50 else { return nil }
         let js = """
         (function() {
             // Find the exact text position at the top-left of the visible area
@@ -1104,82 +987,86 @@ public class EPUBReaderViewModel: ObservableObject {
         }
     }
 
-    func goToProgression(_ progression: Double) async {
-        guard let publication = publication,
-              let navigator = navigator else { return }
+    public func goToProgression(_ progression: Double) async {
+        guard (0...1).contains(progression), let publication, let navigator else { return }
 
-        let locator: Locator? = await publication.locate(progression: progression)
-        guard let locator else { return }
-        let _ = await navigator.go(to: locator)
+        if let target = seekIndex.locator(at: progression) {
+            await navigateToLocator(target)
+        } else if let target = await publication.locate(progression: progression), self.navigator === navigator {
+            await navigateToLocator(target)
+        }
     }
 
-    func loadEPUB(source: EPUBSource, initialLocator: Locator?) async {
+    /// Open a book for EPUBReaderContent. Opening another source supersedes any pending load.
+    public func open(_ source: EPUBSource, at locator: Locator? = nil) async {
+        await loadEPUB(source: source, initialLocator: locator, allowUserInteraction: false)
+    }
+
+    func loadEPUB(source: EPUBSource, initialLocator: Locator?, allowUserInteraction: Bool = true) async {
+        let id = UUID()
+        loadID = id
         isLoading = true
         error = nil
+        navigator = nil
+        activeJump = nil
+        seekIndex = EPUBSeekIndex()
+        selection = nil
+        currentLocator = nil
+        self.initialLocator = initialLocator
+        publication = nil
+        tableOfContents = []
+        httpServer = nil
+        defer { if loadID == id { isLoading = false } }
 
-        // Resolve the local file URL from the source
         let localURL: URL
         switch source {
         case .fileURL(let url):
-            loadingMessage = "Loading EPUB..."
             localURL = url
         case .remoteURL(let urlString, let useCache):
             loadingMessage = "Downloading EPUB..."
             do {
                 localURL = try await EPUBDownloader.downloadEPUB(from: urlString, useCache: useCache)
-                loadingMessage = "Loading EPUB..."
             } catch {
+                guard loadID == id, !Task.isCancelled else { return }
                 self.error = "Download failed: \(error.localizedDescription)"
-                isLoading = false
                 return
             }
         }
 
-        await openEPUB(from: localURL, initialLocator: initialLocator)
-    }
-
-    /// Opens an EPUB from a local file URL (shared logic).
-    private func openEPUB(from url: URL, initialLocator: Locator?) async {
-        self.httpServer = GCDHTTPServer(assetRetriever: assetRetriever)
-
-        guard let fileURL = FileURL(url: url) else {
+        guard loadID == id, !Task.isCancelled else { return }
+        loadingMessage = "Loading EPUB..."
+        guard let fileURL = FileURL(url: localURL), let url = fileURL.anyURL.absoluteURL else {
             error = "Invalid file URL"
-            isLoading = false
             return
         }
-
-        let assetResult = await assetRetriever.retrieve(url: fileURL.anyURL.absoluteURL!)
-
+        let assetResult = await assetRetriever.retrieve(url: url)
+        guard loadID == id, !Task.isCancelled else { return }
         switch assetResult {
         case .success(let asset):
             let openResult = await publicationOpener.open(
-                asset: asset,
-                allowUserInteraction: true,
-                sender: nil
+                asset: asset, allowUserInteraction: allowUserInteraction, sender: nil
             )
-
+            guard loadID == id, !Task.isCancelled else { return }
             switch openResult {
             case .success(let pub):
-                self.publication = pub
-                
-                // Load table of contents
-                let tocResult = await pub.tableOfContents()
-                switch tocResult {
-                case .success(let toc):
-                    self.tableOfContents = toc
-                case .failure:
-                    self.tableOfContents = []
+                let toc = await pub.tableOfContents()
+                guard loadID == id, !Task.isCancelled else { return }
+                // Readium caches these same positions for navigator startup.
+                let positions = await pub.positionsByReadingOrder()
+                guard loadID == id, !Task.isCancelled else { return }
+                httpServer = GCDHTTPServer(assetRetriever: assetRetriever)
+                if case let .success(links) = toc { tableOfContents = links }
+                if case let .success(groups) = positions {
+                    seekIndex = EPUBSeekIndex(positions: groups, chapters: chapterRows,
+                                              isFixedLayout: pub.metadata.layout == .fixed)
                 }
-                
+                publication = pub
             case .failure(let err):
-                self.error = "Failed to open: \(err.localizedDescription)"
+                error = "Failed to open: \(err.localizedDescription)"
             }
-
         case .failure(let err):
-            self.error = "Failed to retrieve: \(err.localizedDescription)"
+            error = "Failed to retrieve: \(err.localizedDescription)"
         }
-
-        isLoading = false
     }
 }
 
@@ -1216,16 +1103,16 @@ public struct EPUBNavigatorWrapper: UIViewControllerRepresentable {
     let publication: Publication
     let httpServer: HTTPServer
     let initialLocator: Locator?
-    @Binding var fontSize: Double
-    @Binding var currentLocator: Locator?
+    let preferences: EPUBReaderSwiftUIPreferences
 
     // Highlight support
-    @Binding var highlights: [EPUBHighlight]
+    let highlights: [EPUBHighlight]
     var onHighlightCreated: ((EPUBHighlight) -> Void)?
     var onHighlightTapped: ((EPUBHighlightTapEvent) -> Void)?
 
-    @ObservedObject var viewModel: EPUBReaderViewModel
+    let viewModel: EPUBReaderViewModel
     var onTap: (() -> Void)?
+    var contentEvents: ReaderContentEvents? = nil
 
     /// The decoration group name used for user highlights.
     private static let highlightGroup = "user-highlights"
@@ -1235,22 +1122,32 @@ public struct EPUBNavigatorWrapper: UIViewControllerRepresentable {
         container.onHighlightCreated = onHighlightCreated
 
         // Add "Highlight" editing action only when the caller opted-in.
-        var editingActions = EditingAction.defaultActions
+        var editingActions = contentEvents == nil ? EditingAction.defaultActions : []
         if onHighlightCreated != nil {
             editingActions.append(
                 EditingAction(title: "Highlight", action: #selector(EPUBNavigatorContainerViewController.highlightSelection))
             )
         }
 
-        let config = EPUBNavigatorViewController.Configuration(editingActions: editingActions)
+        let config = EPUBNavigatorViewController.Configuration(
+            preferences: preferences.readiumPreferences,
+            editingActions: editingActions
+        )
 
-        guard let navigator = try? EPUBNavigatorViewController(
-            publication: publication,
-            initialLocation: initialLocator,
-            config: config,
-            httpServer: httpServer
-        ) else {
-            fatalError("Failed to initialize EPUBNavigatorViewController")
+        let navigator: EPUBNavigatorViewController
+        do {
+            navigator = try EPUBNavigatorViewController(
+                publication: publication,
+                initialLocation: initialLocator,
+                config: config,
+                httpServer: httpServer
+            )
+        } catch {
+            Task { @MainActor in
+                guard viewModel.publication === publication else { return }
+                viewModel.error = error.localizedDescription
+            }
+            return container
         }
 
         // Embed navigator as a child of the container
@@ -1268,8 +1165,8 @@ public struct EPUBNavigatorWrapper: UIViewControllerRepresentable {
 
         context.coordinator.parent = self
 
-        // Set delegate BEFORE navigator is returned and can start loading
-        if onHighlightCreated != nil, publication.metadata.layout != .fixed {
+        // Install selection handling before Readium requests scripts for the first spread.
+        if (onHighlightCreated != nil || contentEvents != nil), publication.metadata.layout != .fixed {
             let guardGesture = SelectionPageGuard(target: nil, action: nil)
             guardGesture.cancelsTouchesInView = false
             guardGesture.delaysTouchesEnded = false
@@ -1283,30 +1180,28 @@ public struct EPUBNavigatorWrapper: UIViewControllerRepresentable {
         // Keep a reference so the Coordinator can call navigator APIs
         context.coordinator.navigator = navigator
 
-        // Apply initial font size synchronously before first render
-        let prefs = EPUBPreferences(fontSize: fontSize)
-        navigator.submitPreferences(prefs)
-
-        // Add tap gesture
         let tapGesture = UITapGestureRecognizer(
             target: context.coordinator,
             action: #selector(Coordinator.handleTap)
         )
+        tapGesture.isEnabled = onTap != nil
         tapGesture.delegate = context.coordinator
         navigator.view.addGestureRecognizer(tapGesture)
+        context.coordinator.tapGesture = tapGesture
 
         // Apply initial decorations for any pre-existing highlights
         let decorations = highlights.map { $0.toDecoration() }
         navigator.apply(decorations: decorations, in: Self.highlightGroup)
         context.coordinator.lastHighlights = highlights
 
-        // Observe taps on highlight decorations (only when a tap handler exists)
-        if onHighlightTapped != nil {
-            navigator.observeDecorationInteractions(inGroup: Self.highlightGroup) { event in
+        // Content-only readers may change the handler while a book is open.
+        if onHighlightTapped != nil || contentEvents != nil {
+            navigator.observeDecorationInteractions(inGroup: Self.highlightGroup) { [weak coordinator = context.coordinator] event in
+                guard let coordinator, let handler = coordinator.parent.onHighlightTapped else { return }
                 // Suppress the overlay toggle for this tap
-                context.coordinator.suppressNextTap = true
-                guard let tapped = context.coordinator.parent.highlights.first(where: { $0.id == event.decoration.id }) else { return }
-                context.coordinator.parent.onHighlightTapped?(
+                coordinator.suppressNextTap = coordinator.parent.onTap != nil
+                guard let tapped = coordinator.parent.highlights.first(where: { $0.id == event.decoration.id }) else { return }
+                handler(
                     EPUBHighlightTapEvent(highlight: tapped, rect: event.rect)
                 )
             }
@@ -1316,24 +1211,24 @@ public struct EPUBNavigatorWrapper: UIViewControllerRepresentable {
     }
 
     public func updateUIViewController(_ container: EPUBNavigatorContainerViewController, context: Context) {
+        context.coordinator.tapGesture?.isEnabled = onTap != nil
+        let previousPreferences = context.coordinator.parent.preferences
         context.coordinator.parent = self
         container.onHighlightCreated = onHighlightCreated
 
         guard let navigator = container.navigator else { return }
 
-        // --- Font size ---
-        if context.coordinator.lastFontSize != fontSize {
-            context.coordinator.lastFontSize = fontSize
-
-            Task { @MainActor in
-                let currentLoc = navigator.currentLocation
-
-                let prefs = EPUBPreferences(fontSize: fontSize)
-                navigator.submitPreferences(prefs)
-
-                if let loc = currentLoc {
+        if previousPreferences != preferences {
+            let location = navigator.currentLocation
+            navigator.submitPreferences(preferences.readiumPreferences)
+            // A color-only update does not reflow text or require a navigation.
+            if previousPreferences.fontSize != preferences.fontSize || previousPreferences.textAlignment != preferences.textAlignment {
+                context.coordinator.reflowTask?.cancel()
+                context.coordinator.reflowTask = Task { @MainActor [weak navigator] in
+                    guard let location else { return }
                     try? await Task.sleep(nanoseconds: 100_000_000)
-                    await navigator.go(to: loc)
+                    guard !Task.isCancelled else { return }
+                    await navigator?.go(to: location)
                 }
             }
         }
@@ -1346,24 +1241,28 @@ public struct EPUBNavigatorWrapper: UIViewControllerRepresentable {
         }
     }
 
+    public static func dismantleUIViewController(_ container: EPUBNavigatorContainerViewController, coordinator: Coordinator) {
+        coordinator.reflowTask?.cancel()
+        container.navigator?.delegate = nil
+    }
+
     public func makeCoordinator() -> Coordinator {
         Coordinator(self)
     }
 
     public class Coordinator: NSObject, EPUBNavigatorDelegate, UIGestureRecognizerDelegate {
         var parent: EPUBNavigatorWrapper
-        var lastFontSize: Double
+        var reflowTask: Task<Void, Never>?
         /// Tracks the last applied highlights so we re-apply when anything changes (color, style, etc.).
         var lastHighlights: [EPUBHighlight] = []
         /// Weak reference to the navigator for creating highlights from selection.
         weak var navigator: EPUBNavigatorViewController?
-        /// Set to `true` when a highlight decoration tap fires, so the
-        /// simultaneous UITapGestureRecognizer doesn't toggle the overlay.
+        weak var tapGesture: UITapGestureRecognizer?
+        /// Set when a highlight decoration tap should suppress the simultaneous page tap.
         var suppressNextTap = false
 
         init(_ parent: EPUBNavigatorWrapper) {
             self.parent = parent
-            self.lastFontSize = parent.fontSize
         }
 
         @objc func handleTap() {
@@ -1396,189 +1295,168 @@ public struct EPUBNavigatorWrapper: UIViewControllerRepresentable {
         weak var selectionGuard: SelectionPageGuard?
 
         public func navigator(_ navigator: EPUBNavigatorViewController, setupUserScripts controller: WKUserContentController) {
+            if parent.publication.metadata.layout != .fixed {
+                controller.addUserScript(EPUBTextAlignment.centerStyle)
+            }
             selectionGuard?.install(in: controller)
+            if parent.contentEvents != nil {
+                // Readium reports nonempty selections to its delegate, but not when they collapse.
+                controller.add(SelectionEndHandler(reader: parent.viewModel, publication: parent.publication),
+                               contentWorld: .defaultClient, name: "epubSelectionEnded")
+                controller.addUserScript(SelectionEndHandler.script)
+
+                // Readium adds its page spinner just before attaching each spread.
+                // Scope this to the book itself, leaving app-owned progress views untouched.
+                Task { @MainActor [weak navigator] in
+                    navigator?.viewIfLoaded?.hidePageIndicators()
+                }
+            }
         }
 
         public func navigator(_ navigator: Navigator, locationDidChange locator: Locator) {
-            parent.currentLocator = locator
+            guard parent.viewModel.publication === parent.publication else { return }
+            parent.viewModel.currentLocator = locator
+        }
+
+        public func navigator(_ navigator: SelectableNavigator, shouldShowMenuForSelection selection: ReadiumNavigator.Selection) -> Bool {
+            guard parent.contentEvents != nil else { return true }
+            guard parent.viewModel.publication === parent.publication else { return false }
+            parent.viewModel.selection = EPUBReaderSelection(locator: selection.locator, frame: selection.frame)
+            return false
         }
 
         public func navigator(_ navigator: Navigator, presentError error: NavigatorError) {
-            print("Navigator error: \(error)")
+            if let events = parent.contentEvents {
+                events.navigationError?(error)
+            } else {
+                print("Navigator error: \(error)")
+            }
+        }
+
+        public func navigator(_ navigator: Navigator, didFailToLoadResourceAt href: RelativeURL, withError error: ReadError) {
+            parent.contentEvents?.navigationError?(error)
         }
 
         public func navigator(_ navigator: Navigator, presentExternalURL url: URL) {
-            UIApplication.shared.open(url)
+            if let events = parent.contentEvents {
+                events.externalURL?(url)
+            } else {
+                UIApplication.shared.open(url)
+            }
         }
     }
 }
 
-public struct EPUBReaderSwiftUIPreferences: Codable {
-    public var fontSize: Double = 1.0
-    // Add more preferences as needed (font family, theme, etc.)
-    
-    public init(fontSize: Double = 1.0) {
+private final class SelectionEndHandler: NSObject, WKScriptMessageHandler {
+    private weak var reader: EPUBReaderViewModel?
+    private weak var publication: Publication?
+
+    init(reader: EPUBReaderViewModel, publication: Publication) {
+        self.reader = reader
+        self.publication = publication
+    }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let reader, let publication, reader.publication === publication else { return }
+        reader.selection = nil
+    }
+
+    @MainActor static let script = WKUserScript(source: """
+        (() => {
+            let active = false;
+            document.addEventListener('selectionchange', () => {
+                const selected = getSelection()?.isCollapsed === false;
+                if (active && !selected) webkit.messageHandlers.epubSelectionEnded.postMessage(null);
+                active = selected;
+            });
+        })();
+        """, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .defaultClient)
+}
+
+private extension UIView {
+    func hidePageIndicators() {
+        if self is WKWebView { return }
+        for child in subviews {
+            if let indicator = child as? UIActivityIndicatorView {
+                indicator.isHidden = true
+            } else {
+                child.hidePageIndicators()
+            }
+        }
+    }
+}
+
+public enum EPUBTextAlignment: String, Codable, CaseIterable, Sendable {
+    case publisher, left, center, right, justified
+
+    fileprivate var readiumValue: ReadiumNavigator.TextAlignment? {
+        switch self {
+        case .publisher: return nil
+        case .left: return .left
+        case .center: return .center
+        case .right: return .right
+        case .justified: return .justify
+        }
+    }
+
+    // Readium 3.4 maps .center to CSS "start". Only .center emits "start" in
+    // this reader. Match the live CSS property so preloaded chapters update too.
+    @MainActor fileprivate static let centerStyle = WKUserScript(source: """
+        (() => {
+            const style = document.createElementNS('http://www.w3.org/1999/xhtml', 'style');
+            style.textContent = `
+                :root[style*="--USER__textAlign: start"],
+                :root[style*="--USER__textAlign:start"] {
+                    text-align: center !important;
+                }
+            `;
+            document.head.appendChild(style);
+        })();
+        """, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient)
+}
+
+public enum EPUBReaderTheme: String, CaseIterable, Codable, Sendable {
+    case light, sepia, dark
+
+    fileprivate var readiumValue: ReadiumNavigator.Theme {
+        switch self {
+        case .light: return .light
+        case .sepia: return .sepia
+        case .dark: return .dark
+        }
+    }
+}
+
+public struct EPUBReaderSwiftUIPreferences: Codable, Equatable, Sendable {
+    public var fontSize: Double
+    public var textAlignment: EPUBTextAlignment
+    public var theme: EPUBReaderTheme
+
+    public init(fontSize: Double = 1.0, textAlignment: EPUBTextAlignment = .publisher, theme: EPUBReaderTheme = .light) {
         self.fontSize = fontSize
+        self.textAlignment = textAlignment
+        self.theme = theme
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        fontSize = try values.decode(Double.self, forKey: .fontSize)
+        textAlignment = try values.decodeIfPresent(EPUBTextAlignment.self, forKey: .textAlignment) ?? .publisher
+        theme = try values.decodeIfPresent(EPUBReaderTheme.self, forKey: .theme) ?? .light
+    }
+
+    fileprivate var readiumPreferences: EPUBPreferences {
+        EPUBPreferences(
+            fontSize: fontSize,
+            publisherStyles: textAlignment == .publisher,
+            textAlign: textAlignment.readiumValue,
+            theme: theme.readiumValue
+        )
     }
 }
 
 /// Backward-compatible alias.
 public typealias ReadingPreferences = EPUBReaderSwiftUIPreferences
-
-// MARK: - Default Table of Contents
-/// The built-in TOC view used when no custom TOC is provided.
-public struct DefaultEPUBReaderTOCView: View {
-    public let context: EPUBReaderTOCContext
-
-    public init(context: EPUBReaderTOCContext) {
-        self.context = context
-    }
-
-    public var body: some View {
-        NavigationView {
-            if context.tableOfContents.isEmpty {
-                Text("No table of contents available")
-                    .foregroundColor(.secondary)
-            } else {
-                List(context.tableOfContents, id: \.href) { link in
-                    Button(action: { context.navigateToLink(link) }) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(link.title ?? "Untitled")
-                                .foregroundColor(.primary)
-
-                            if !link.children.isEmpty {
-                                ForEach(link.children, id: \.href) { child in
-                                    Button(action: { context.navigateToLink(child) }) {
-                                        Text(child.title ?? "Untitled")
-                                            .font(.caption)
-                                            .foregroundColor(.secondary)
-                                            .padding(.leading, 16)
-                                    }
-                                }
-                            }
-                        }
-                        .padding(.vertical, 4)
-                    }
-                }
-                .navigationTitle("Table of Contents")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .navigationBarTrailing) {
-                        Button("Done") { context.dismiss() }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// Backward-compatible alias.
-public typealias TableOfContentsView = DefaultEPUBReaderTOCView
-
-// MARK: - Default Bookmark List View
-/// Built-in sheet for viewing, navigating to, and deleting bookmarks.
-public struct DefaultBookmarkListView: View {
-    let bookmarks: [EPUBBookmark]
-    let onNavigate: (EPUBBookmark) -> Void
-    let onDelete: (String) -> Void
-    let onDismiss: () -> Void
-
-    public init(
-        bookmarks: [EPUBBookmark],
-        onNavigate: @escaping (EPUBBookmark) -> Void,
-        onDelete: @escaping (String) -> Void,
-        onDismiss: @escaping () -> Void
-    ) {
-        self.bookmarks = bookmarks
-        self.onNavigate = onNavigate
-        self.onDelete = onDelete
-        self.onDismiss = onDismiss
-    }
-
-    public var body: some View {
-        NavigationView {
-            Group {
-                if bookmarks.isEmpty {
-                    VStack(spacing: 12) {
-                        Image(systemName: "bookmark")
-                            .font(.largeTitle)
-                            .foregroundStyle(.tertiary)
-                        Text("No bookmarks yet")
-                            .foregroundStyle(.secondary)
-                        Text("Tap the bookmark icon while reading to save your place.")
-                            .font(.caption)
-                            .foregroundStyle(.tertiary)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 40)
-                    }
-                } else {
-                    List {
-                        ForEach(bookmarks) { bookmark in
-                            Button {
-                                onNavigate(bookmark)
-                            } label: {
-                                HStack(spacing: 12) {
-                                    Image(systemName: "bookmark.fill")
-                                        .foregroundColor(.accentColor)
-                                        .font(.body)
-
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(bookmark.displayTitle)
-                                        .font(.subheadline)
-                                        .fontWeight(.medium)
-                                        .foregroundStyle(.primary)
-                                        .lineLimit(1)
-
-                                    if let preview = bookmark.textPreview, !preview.isEmpty,
-                                       preview != bookmark.chapterTitle {
-                                        Text(preview)
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                            .lineLimit(2)
-                                            .multilineTextAlignment(.leading)
-                                    }
-
-                                    HStack(spacing: 8) {
-                                        if let prog = bookmark.progression {
-                                                Text("\(Int(prog * 100))%")
-                                                    .font(.caption2)
-                                                    .foregroundStyle(.tertiary)
-                                            }
-
-                                            Text(bookmark.createdAt, style: .date)
-                                                .font(.caption2)
-                                                .foregroundStyle(.tertiary)
-                                        }
-                                    }
-
-                                    Spacer()
-
-                                    Image(systemName: "chevron.right")
-                                        .font(.caption2)
-                                        .foregroundStyle(.quaternary)
-                                }
-                                .padding(.vertical, 4)
-                            }
-                        }
-                        .onDelete { offsets in
-                            for idx in offsets {
-                                onDelete(bookmarks[idx].id)
-                            }
-                        }
-                    }
-                    .listStyle(.plain)
-                }
-            }
-            .navigationTitle("Bookmarks")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("Done") { onDismiss() }
-                }
-            }
-        }
-    }
-}
 
 public class EPUBDownloader {
     public enum DownloadError: Error {
