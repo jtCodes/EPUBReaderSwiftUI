@@ -970,6 +970,15 @@ public class EPUBReaderViewModel: ObservableObject {
         if id == jumpID { activeJump = nil }
     }
 
+    #if SWIFT_PACKAGE
+    /// Allow sibling products to query the current document without exposing the navigator.
+    package func evaluateDocumentScript(_ script: String) async -> String? {
+        guard let navigator, case let .success(value) = await navigator.evaluateJavaScript(script),
+              self.navigator === navigator else { return nil }
+        return value as? String
+    }
+    #endif
+
     /// Grabs a short snippet of visible text from the current page via JavaScript.
     public func getVisiblePageText(maxLength: Int = 200) async -> String? {
         guard let navigator, maxLength > 0, maxLength <= Int.max - 50 else { return nil }

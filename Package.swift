@@ -13,11 +13,13 @@ let package = Package(
             name: "EPUBReaderSwiftUI",
             targets: ["EPUBReaderSwiftUI"]
         ),
+        .library(name: "EPUBReaderChat", targets: ["EPUBReaderChat"]),
     ],
     dependencies: [
         .package(url: "https://github.com/readium/swift-toolkit.git", from: "3.0.0")
     ],
     targets: [
+        .target(name: "EPUBReaderChat", dependencies: ["EPUBReaderSwiftUI"]),
         .target(
             name: "EPUBReaderSwiftUI",
             dependencies: [
@@ -28,5 +30,6 @@ let package = Package(
             ]
         ),
         .testTarget(name: "EPUBReaderSwiftUITests", dependencies: ["EPUBReaderSwiftUI"]),
+        .testTarget(name: "EPUBReaderChatTests", dependencies: ["EPUBReaderChat"]),
     ]
 )

@@ -40,6 +40,8 @@ File → Add Packages… → `https://github.com/jtCodes/EPUBReaderSwiftUI.git`
 
 Alternatively, integrate manually by copying the `Sources/EPUBReaderSwiftUI` folder.
 
+For optional OpenRouter discussions, also link [`EPUBReaderChat`](#optional-passage-chat). The reader product has no dependency on chat.
+
 ### Usage
 
 > **Note:** `ReadiumShared` is re-exported automatically — you only need `import EPUBReaderSwiftUI`.
@@ -631,6 +633,34 @@ ForEach(context.bookmarks) { bookmark in
 | `progression` | `Double?` | Overall reading progression 0.0–1.0 (read-only). |
 
 `EPUBBookmark` conforms to `Codable`, `Identifiable`, `Equatable`, and `Hashable`.
+
+## Optional passage chat
+
+Add the **EPUBReaderChat** library product from this package to your app target. It uses the existing reader and Readium dependencies and supplies no UI. The default reader has no chat controls.
+
+Call `capture(from:)` on the mounted content-only reader when someone taps Discuss. It uses their selection or, without a selection, the visible page. Keep the returned chat for follow-up questions about that moment in the book.
+
+```swift
+import EPUBReaderSwiftUI
+import EPUBReaderChat
+
+@MainActor
+func beginDiscussion(in reader: EPUBReaderViewModel) async throws -> EPUBBookChat {
+    let context = try await EPUBChatContext.capture(from: reader)
+    return EPUBBookChat(context: context)
+}
+
+@MainActor
+func discuss(_ message: String, in chat: EPUBBookChat, apiKey: String, model: String) async throws {
+    try await chat.send(message, apiKey: apiKey, model: model)
+}
+```
+
+The snapshot includes available title, author and chapter information. It prioritizes the passage, then fills the remaining space with earlier text from the same document and, when available, the end of the previous EPUB reading-order item. Capture can fail on image-only pages or if navigation changes. For precise control over the stopping point, select the text. For a standalone excerpt, use `EPUBBookChat(passage:)`.
+
+Observe `chat.turns` for each `question` and streaming `answer`, and `chat.isSending` for request state. Cancel the calling task to stop. Failed or cancelled turns are removed. Create a new chat when switching passages or books.
+
+Only `send` contacts OpenRouter. Show `chat.context` before sharing it with OpenRouter and the model provider. Each request includes book metadata, the passage and preceding text (up to 8,000 characters combined), the new message (up to 2,000), and at most six recent complete exchanges (8,000 characters combined). These character limits don't guarantee a fit for every model's token window. The chat keeps its transcript in memory and does not save the API key. The model is instructed to avoid spoilers but can draw on prior knowledge.
 
 ## 🔧 How it works (at a high level)
 
